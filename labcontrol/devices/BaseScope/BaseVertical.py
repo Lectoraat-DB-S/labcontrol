@@ -1,4 +1,5 @@
 import pyvisa
+from devices.BaseLabDeviceUtils import SCPICommand
 from devices.BaseScope.BaseFunctions import ScopeFunction, ScopeMath
 from devices.BaseScope.BaseChannel import Channel
 
@@ -38,7 +39,14 @@ class Vertical(object):
         self.nrOfChan = nrOfChan       # A virtual Baseclass: so no channels available.
         self.visaInstr = dev             # default value = None, see param
         self.mode = "SW"
-        self.math:ScopeMath = ScopeMath()         
+        self.math:ScopeMath = ScopeMath()   
+        self.scpiCommand: SCPICommand = None # this member is a ref to a dict() containing all commands known to a device.      
+
+    def setSCPICommand(self, SCPICommandDict: dict = None, PARAMDict: dict = None):
+        """This method sets the SCPI as well as the PARAM dict member of this Scope if needed. Both members are needed if an inheriting
+        class tries to avoid hardcoded SCPI commands. Using these dict for indirect referencing of a SCPI command and, optionally, its 
+        companying PARAMeters, might help in making code more reuseable by prevent cluttering of hardcode instrument specific SCPI commands.    """
+        self.scpiCommand = SCPICommand(SCPICommandDict, PARAMDict)
 
     def addMath(self, newFunction: ScopeFunction):
         self.math.add(newFunction)

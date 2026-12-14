@@ -1,5 +1,7 @@
 import pyvisa
 
+from devices.BaseLabDeviceUtils import SCPICommand
+
 class Acquisition(object):
     """Acquisiton: a baseclass for the abstraction of doing acquisitions with an oscilloscope.
     """
@@ -23,6 +25,12 @@ class Acquisition(object):
         """Method voor initialising this Acquisition object.
         Remark: if the subclass relies on the intialisation done below, don't forget to call super().__init()__ !"""
         self.visaInstr = visaInstr
+
+    def setSCPICommand(self, SCPICommandDict: dict = None, PARAMDict: dict = None):
+        """This method sets the SCPI as well as the PARAM dict member of this Scope if needed. Both members are needed if an inheriting
+        class tries to avoid hardcoded SCPI commands. Using these dict for indirect referencing of a SCPI command and, optionally, its 
+        companying PARAMeters, might help in making code more reuseable by prevent cluttering of hardcode instrument specific SCPI commands.    """
+        self.scpiCommand = SCPICommand(SCPICommandDict, PARAMDict)
 
     def mode(self):
         pass

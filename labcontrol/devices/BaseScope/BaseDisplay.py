@@ -1,4 +1,6 @@
-import pyvisa   
+import pyvisa
+
+from devices.BaseLabDeviceUtils import SCPICommand   
 
 class Display(object):
     """BaseDisplay: a baseclass for the abstraction of a Display unit of an oscilloscope.
@@ -28,6 +30,13 @@ class Display(object):
         """Method voor initialising this Channel object.
         Remark: if the subclass relies the intialisation done below, don't forget to call super().__init()__ !"""
         self.visaInstr = visaInstr
+        self.scpiCommand: SCPICommand = None # this member is a ref to a dict() containing all commands known to a device.
+
+    def setSCPICommand(self, SCPICommandDict: dict = None, PARAMDict: dict = None):
+        """This method sets the SCPI as well as the PARAM dict member of this Scope if needed. Both members are needed if an inheriting
+        class tries to avoid hardcoded SCPI commands. Using these dict for indirect referencing of a SCPI command and, optionally, its 
+        companying PARAMeters, might help in making code more reuseable by prevent cluttering of hardcode instrument specific SCPI commands.    """
+        self.scpiCommand = SCPICommand(SCPICommandDict, PARAMDict)
 
     def format(self):
         pass

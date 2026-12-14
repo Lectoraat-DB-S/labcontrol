@@ -1,5 +1,6 @@
 import pyvisa
 
+from devices.BaseLabDeviceUtils import SCPICommand
 from devices.BaseScope.BaseVertical import Vertical
 
 ###################################### BASETRIGGERUNIT #########################################################
@@ -31,10 +32,17 @@ class TriggerUnit(object):
         """This method takes care of the intialisation of a BaseTriggerUnit object. Subclasses must override this 
         method, by initialising the datamembers needed. Remark: if the subclass relies on the intialisation done 
         below, don't forget to call the subcalss' super().__init()__ !"""
-        self.vertical :pyvisa.resources.MessageBasedResource = vertical
+        self.vertical: Vertical= vertical
         self.visaInstr = visaInstr
         self.source = None #the channel to trigger on.
         self.level =None
+        self.scpiCommand: SCPICommand = None # this member is a ref to a dict() containing all commands known to a device.
+
+    def setSCPICommand(self, SCPICommandDict: dict = None, PARAMDict: dict = None):
+        """This method sets the SCPI as well as the PARAM dict member of this Scope if needed. Both members are needed if an inheriting
+        class tries to avoid hardcoded SCPI commands. Using these dict for indirect referencing of a SCPI command and, optionally, its 
+        companying PARAMeters, might help in making code more reuseable by prevent cluttering of hardcode instrument specific SCPI commands.    """
+        self.scpiCommand = SCPICommand(SCPICommandDict, PARAMDict)
         
     def level(self):
         pass

@@ -1,4 +1,6 @@
 import pyvisa
+
+from devices.BaseLabDeviceUtils import SCPICommand
 ############ BaseHorizontal ###########
 class Horizontal(object):
     """BaseHorizontal: baseclass implementation of a scope horizontal functionality.
@@ -34,6 +36,13 @@ class Horizontal(object):
         self.SR = 0                    # samplerate
         self.POS = 0                   # Horizontal position in screen (of the waveforms)
         self.ZOOM = 0                  # Horizontal magnifying.
+        self.scpiCommand: SCPICommand = None # this member is a ref to a dict() containing all commands known to a device.
+
+    def setSCPICommand(self, SCPICommandDict: dict = None, PARAMDict: dict = None):
+        """This method sets the SCPI as well as the PARAM dict member of this Scope if needed. Both members are needed if an inheriting
+        class tries to avoid hardcoded SCPI commands. Using these dict for indirect referencing of a SCPI command and, optionally, its 
+        companying PARAMeters, might help in making code more reuseable by prevent cluttering of hardcode instrument specific SCPI commands.    """
+        self.scpiCommand = SCPICommand(SCPICommandDict, PARAMDict)
 
     def setRoll(self, flag:bool):
         """Method for setting horizontal roll (true/false). This method should be overridden by the 

@@ -1,6 +1,6 @@
-import libusb_package
-import usb.core
-import usb.backend.libusb1
+#import libusb_package
+#import usb.core
+#import usb.backend.libusb1
 import time
 
 import logging
@@ -9,7 +9,7 @@ import configparser
 import pyvisa
 import threading
 from multiprocessing import Process
-import libusb_package
+#import libusb_package
 
 #import measurements.weerstandsmetingDMM as measurement
 import measurements.transistorcurve as curfje
@@ -44,7 +44,7 @@ from pyvisa import ResourceManager as rm
 #from tests import checkTDS
 from measurements.frequencyResponse import doACSweep
 import devices.BaseLabDeviceUtils as bu
-from devices.siglent.sds.util import SiglentIDN
+#from devices.siglent.sds.util import SiglentIDN
 import usbtmc
 from scipy.fft import fft
 #from devices.BaseLabDeviceUtils import PhaseFittingProcess, PhaseFittingProcessProxy, FitProcessQueueData
@@ -320,6 +320,7 @@ if __name__ == "__main__":
     rm = pyvisa.ResourceManager()
     urls = rm.list_resources()
     print(urls)
+    testTekVisa()
         
     
     #testEstimator()
@@ -329,7 +330,7 @@ if __name__ == "__main__":
     #myiblist = curfje.berekenStroomDoor(RB, list(VBB_array),list(VBE_array))
     #print(myiblist)
     
-    freqResp.doACSweep()
+    #freqResp.doACSweep()
     
     #performTransCurve()
     #logging.basicConfig(filename='myapp.log', level=logging.INFO)

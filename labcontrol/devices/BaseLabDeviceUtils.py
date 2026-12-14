@@ -36,7 +36,7 @@ Functions
 
 
 """
-import traceback
+
 import logging
 import numpy as np
 import matplotlib.pyplot as plt
@@ -53,440 +53,15 @@ import os
 from multiprocessing import Process, Queue
 import multiprocessing
 
-from devices.BaseScope.BaseChannel import WaveForm
+#line below creates circular import error at BaseChannel.py.
+#A number of functions have been commented out subsequently: wf2numpyArray, createDFfromWF,findAllZC
+#TODO: Fix this, because fit functionality will not be available of this, giving errors.
+#TODO: Options: above mentioned functions might better be moved to BaseChannel.Channel, as WaveForm and Channel 
+#are tighly coupled. Other options is basefunction.
+#from devices.BaseScope.BaseChannel import WaveForm
 
 logger = logging.getLogger(__name__)
 
-class FitProcessQueueData:
-    def __init__(self, amp, freq, phase, offset, xdata, ydata):
-        self.amp = amp
-        self.freq = freq
-        self.phase = phase
-        self.offset = offset
-        self.xdata = xdata
-        self.ydata = ydata
-        
-
-class FittingProcess(Process):
-    """
-    A custom Process class for fitting a parameterized sine function on given data.
-    
-    A FittingProcess object provides a convenient way of utilizing Python's parallellism capabilities from the multiprocessing package. FittingProcess inherits processing stuff from multiprocessing.Process and combines it with lmfit functionalty for doing fitting of a parameters of an arbitrary function on given input data. The default fit function of FittingProcess is a sine function. and a customized  :func:`run` method, this class offers an easy to use, reusable process object for doing sinewave parameters fitting on sampled data.
-    
-    Creation:
-    
-    A FittingProcess object can only be created by using FittingProcess default constructor. The newly created object can be started by used multiprocessing default start() method, which starts the execution FittingProcess implemented :func:`run` method.
-    
-    Usage:
-    A started FittingProcess object communicates through an input and an output queue. To perform a fit, one have to put a FitProcessQueueData object into the input queue of the running FittingProcess, which will start fitting by using lmfit. When fitting completes, FittingProcess puts a lmfit bestvalues dict into the output queue, after which FittingProcess is ready to accept a new fitjob. FittingProcess will break from its run method when it gets a "STOP" string out the input queue.
-    
-    Advise: use FittingProcessProxy for interfacing with a FittingProcess object.
-    """
-    
-    def __init__(self, name:str = None, inQueue=None, outQueue=None, method = "basinhopping", debugPrint = True):
-        """
-        FittingProcess initializer.
-
-        Creates a multiprocessing.Process object. 
-        
-        Creation:
-        ---------
-        >>> inputQ = multiprocessing.Queue()
-        >>> outputQ = multiprocessing.Queue()
-        >>> procs = []
-        >>> p1 = FittingProcess(args=(inputQ, outputQueue))
-        >>> procs.append(p1)
-        >>> p1.start()
-
-        Parameters
-        ----------
-        inQueue : a multiprocessing.Queue(), required
-            the input queue object for sending new param and new datastart.
-        outQueue : a multiprocessing.Queue(), required
-            the output queue object to put the best values of fit in.
-        method  : string, optional
-            Method to be used by lmfit.fit(). Default value = "basinhopping".
-        debugPrint : boolean, optional, default value = True 
-            boolean flag for debug printing out. Defaults to True.
-        """
-        super(FittingProcess, self).__init__()
-        self._name = name
-        self._inQueue:Queue = inQueue
-        self._outQueue:Queue = outQueue
-        self.model = lmfit.Model(self.sine_function)
-        self.method = method
-        self.debug = debugPrint
-
-    def debugPrint(self, msg):
-        if self.debug:
-            print(f"process with pid={self.pid} says: {msg}")
-
-    @property
-    def inQueue(self):
-        return self._inQueue
-    
-    @inQueue.setter
-    def inQueue(self, newInQueue):
-        self._inQueue = newInQueue
-        
-    @property
-    def outQueue(self):
-        return self._outQueue
-    
-    @outQueue.setter
-    def outQueue(self, newOutQueue):
-        self._outQueue = newOutQueue
-    
-    def sine_function(self, x: float, amp: float, freq: float, phase: float, offset: float):
-        """
-        Sine function to be used for fitting on sinusoidal data acquired.
-        
-         Parameters
-        -----------
-        x : float, required
-            Multiple time instances to calculate the function value for. Must be a np.array.
-        amp : float, required
-            the amplitude.
-        freq : float, required 
-            the frequency.
-        phase : float, required 
-            the phase shift.
-        offset : float, required
-            the (DC) offset.
-        return : function value according to the formula: = amp * np.sin((2*np.pi*freq * x) + phase) + offset
-        inQueue : a multiprocessing.Queue(), required
-            the input queue object for sending new param and new datastart.
-        outQueue : a multiprocessing.Queue(), required
-            the output queue object to put the best values of fit in.
-        method  : string, optional
-            Method to be used by lmfit.fit(). Default value = "basinhopping".
-        debugPrint : boolean, optional, default value = True 
-            boolean flag for debug printing out. Defaults to True.    
-        """
-        return amp * np.sin((2*np.pi*freq * x) + phase) + offset
-    
-    def run(self):
-        outDict: dict = {}
-        logger.info(f"FittingProcess {self.name}, {self.pid} starts running")
-        self.debugPrint("run method of PhaseFitting has been started")
-        for func  in iter( self.inQueue.get, 'STOP'):
-            #API: for doing a new fit, messages must be added to inQueue, both of them are dict():
-            # 1. Firstly, the new params needed for lmfit, have to be send by inQueue  this process.
-            # 2. Secondly, the new samples will be retrieved from inQueue, so fitting can start. 
-            # Presume queue.get() to be blocking if nothing is in queue.
-            try:
-                outDict.clear()
-                self.debugPrint("got some data from the queue")
-                mydat:FitProcessQueueData = func[0]    # get the fitdata from inQueue
-                #Give lmfit new params
-                myNewParam = self.model.make_params(amp={'value': mydat.amp, 'min': 0.95*mydat.amp, 'max': 1.05*mydat.amp, 'vary': True},
-                                freq={'value': mydat.freq, 'min': 0.9*mydat.freq, 'max': 1.1*mydat.freq, 'vary': True},
-                                phase={'value': mydat.phase, 'min': -np.pi, 'max': np.pi, 'vary': True},
-                                offset={'value': mydat.offset, 'min': -0.1, 'max': +0.1, 'vary': True})
-                #get x,y samples out of the newSamplesDict
-                newXDat = mydat.xdata
-                newYDat = mydat.ydata
-                self.debugPrint("Start fitting")
-                myResult = self.model.fit(data=newYDat, params=myNewParam, x=newXDat, 
-                                        method=self.method)
-                #TODO: nu worden alleen de best values in de queue gezet. Mogelijk beter om hele resultaat object van lmfit.model.fit in de queue te zetten, ook al is (veel?) meer bytes dat over moet. Het voordeel is een interface dat meer (lmfit) standaard standaar is, waar enorm veel info uit te halen is. 
-                mySummary = myResult.summary()
-                myBestVals:dict = mySummary['best_values']
-                print(f"Value of fitted amplitude {myBestVals['amp']}, fitter {self.name}, pid ={self.pid}")
-                outDict.update(myBestVals)
-                
-                #finally put the bestvalues from the fit in outQueue.
-                self.debugPrint("putting bestvals into queue")
-                self.outQueue.put(outDict)
-            except Exception as e:
-                # Print the exception message
-                self.debugPrint(f"An error occurred: {e}")
-        
-                # Print the full traceback for debugging
-                print("Full traceback:")
-                traceback.print_exc()
-                logger.error(f"FittingProcess ({self.name}, pid = {self.pid}) run into ERROR ={e}. Sending ERROR now.")
-                self.outQueue.put("ERROR")
-                break    
-            logger.info(f"FittingProcess ({self.name}, pid = {self.pid}) finished work. Ready for new input!")
-            self.debugPrint("Finished work, ready for accepting new fitjob")
-        self.debugPrint("Loop ended. I will be killed soon. Bye Bye!")
-
-class FittingProcessProxy:
-    
-    """
-    A complementary stub for PhaseFittingProcess class. At this moment it resembles class SineFitter as much as possible, for easy integration into PhaseEstimator.
-    """
-    
-    def __init__(self, name:str = None, inQueue=None, outQueue=None, amp=1, freq=1000, phase=0, offset=0, debug=True ):
-        self._name = name
-        self._inQueue:Queue = inQueue    #This is the input queue of the process
-        self._outQueue:Queue = outQueue  #This is the output queue of the process
-        #all sine functions parameters
-        self._amp = amp
-        self._freq = freq
-        self._phase = phase
-        self._offset = offset
-        #result member for storing lmfit result object (future use)
-        self._result = None
-        #Oscilloscsope related data
-        self._WF: WaveForm = None
-        self._xdat = None
-        self._ydat = None
-        #lmfit estimation section
-        self._yfit = None # the fitted sine 
-        self._fitSummary = None
-        self._bestValues = None
-        self._bestAmp = 0
-        self._bestFreq = 0
-        self._bestPhase = 0
-        self._bestOffset = 0
-        #a flag selecting verbose output.
-        self._debugPrint = debug
-        
-    def sine_function(self, x: float, amp: float, freq: float, phase: float, offset: float):
-        """
-        Sine function to be used for fitting on sinusoidal data acquired.
-        
-         Parameters
-        -----------
-        x : float, required
-            Multiple time instances to calculate the function value for. Must be a np.array.
-        amp : float, required
-            the amplitude.
-        freq : float, required 
-            the frequency.
-        phase : float, required 
-            the phase shift.
-        offset : float, required
-            the (DC) offset.
-        return : function value according to the formula: = amp * np.sin((2*np.pi*freq * x) + phase) + offset
-        inQueue : a multiprocessing.Queue(), required
-            the input queue object for sending new param and new datastart.
-        outQueue : a multiprocessing.Queue(), required
-            the output queue object to put the best values of fit in.
-        method  : string, optional
-            Method to be used by lmfit.fit(). Default value = "basinhopping".
-        debugPrint : boolean, optional, default value = True 
-            boolean flag for debug printing out. Defaults to True.    
-        """
-        return amp * np.sin((2*np.pi*freq * x) + phase) + offset
-    
-    @property
-    def inQueue(self):
-        return self._inQueue
-    
-    @inQueue.setter
-    def inQueue(self, newInQueue):
-        if self._debugPrint:
-            print("Proxy is setting inQueue")
-        self._inQueue = newInQueue
-        
-    @property
-    def outQueue(self):
-        return self._outQueue
-    
-    @outQueue.setter
-    def outQueue(self, newOutQueue):
-        if self._debugPrint:
-            print("Proxy is setting outQueue")
-        self._outQueue = newOutQueue
-        
-    @property
-    def model(self):
-        return self._model
-    
-    @property
-    def fitSummary(self):
-        return self._fitSummary
-    
-    @fitSummary.setter
-    def fitSummary(self, newSummary):
-        if newSummary == None:
-            return
-        else:
-            self._fitSummary = newSummary
-            self._bestValues = newSummary['best_values']
-
-    @property
-    def bestValues(self):
-        return self._bestValues
-    
-    @bestValues.setter
-    def bestValues(self, newBestVals):
-        if newBestVals == None:
-            return
-        else:
-            self._bestValues = newBestVals
-    
-    # Best properties
-    @property
-    def bestAmp(self):
-        if self._bestValues == None:
-            return None
-        self._bestAmp = self._bestValues["amp"] 
-        print(f"Proxy {self._name}, bestamp = {self._bestAmp}")
-        return self._bestAmp
-    
-    @property
-    def bestFreq(self):
-        if self._bestValues == None:
-            return None
-        self._bestFreq = self._bestValues["freq"] 
-        return self._bestValues["freq"]
-    
-    @property
-    def bestPhase(self):
-        if self._bestValues == None:
-            return None
-        self._bestPhase = self._bestValues["phase"]
-        return self._bestValues["phase"]
-    
-    @property
-    def bestOffset(self):
-        if self._bestValues == None:
-            return None
-        self._bestOffset = self._bestValues["offset"]
-        return self._bestValues["offset"]
-    
-    @property
-    def WF(self):
-        return self._WF
-    
-    @WF.setter
-    def WF(self, newWF):
-        self._WF = newWF
-
-    @property
-    def amp(self):
-        return self._amp
-
-    @amp.setter
-    def amp(self, newVal):
-        """Property for setting the amp parameter of the SineModel. This method also call the makeParam function of this class,
-        in order to set the proper lmfit params for doing the fit."""
-        self._amp = newVal
-        #self.makeParam()
-    
-    @property
-    def phase(self):
-        return self._phase
-
-    @phase.setter
-    def phase(self, newVal):
-        self._phase = newVal
-        
-
-
-    @property
-    def offset(self):
-        return self._offset 
-
-    @offset.setter
-    def offset(self, newVal):
-        self._offset = newVal
-        
-    @property
-    def freq(self):
-        return self._freq
-
-    @freq.setter
-    def freq(self, newVal):
-        self._freq = newVal
-        
-    @property
-    def phaseDeg(self):
-        return (self._phase*180.0)/math.pi
-    
-    @property     
-    def xdat(self):
-        self._xdat = self._WF.scaledXdata
-        return self._xdat
-
-    @property     
-    def ydat(self):
-        self._ydat = self._WF.scaledYdata
-        return self._ydat    
-
-    @property     
-    def yfit(self):
-        myamp = self._bestValues["amp"]
-        myfreq = self._bestValues["freq"]
-        myphase = self._bestValues["phase"]
-        myoffset = self._bestValues["offset"]
-        self._yfit = self.sine_function(x=self._xdat,amp=myamp, freq=myfreq, phase=myphase, offset=myoffset)
-    
-        return self._yfit
-
-    def setData(self, xdata, ydata):
-        self._xdat = xdata
-        self._ydat = ydata
-
-    def setAPrioriData(self, amp=0, freq=0, phase=0, offset = 0):
-        """
-        This method sets the first parameters quesses of sine function to be fitparameters.
-        This method has to be called first in order to create the correct messages, which will be sent to the process when calling startFitting.
-        """
-        if self._debugPrint:
-            print("Proxy sets a priori data")
-        self._amp = amp
-        self._freq = freq
-        self._phase = phase
-        self._offset = offset       
-
-    def startFitting(self):
-        """
-        Method for combining the 'params' and 'data' dicts into one "message "dict, which will be added to  the inQueue of the associate process of this proxy class. The associate process will get the message dict from its  input queue (inQueue), after it will start the fitting process.        
-        """
-        fitData = FitProcessQueueData(self.amp, self.freq, self.phase, self.offset, self.xdat, self.ydat)
-        if self._debugPrint:
-            print("PhaseFittingProcessProxy: Sending FitProcessQueueData to process")
-        self._inQueue.put([fitData])
-
-    def makeParam(self):
-        print("Not implemented. Use createParamsDict and send it to process by calling startFitting.")
-
-    def endProcess(self):
-        if self._debugPrint:
-            print("Proxy puts STOP message for process in Queue.")
-        self._inQueue.put("STOP")
-    
-    def getBestValues(self):
-        if self._debugPrint:
-            print("Proxy getting data from queue")
-        bestValDict = self._outQueue.get()
-        self._bestValues = bestValDict
-        if self._debugPrint:
-            print("got bestvaluels from queue, return now.")
-        return bestValDict
-class MPFitFactorizer(Process):
-    """
-    This multiprocessing.Process extension is a dedicated process for managing:
-    
-    1. The creation of queues for doing the necessary communication between all processes.
-    2. The creation of all PhaseFitting workerprocesses 
-    3. The creation of all PhaseFittingProxy objects for interfacing with all worker processes by putting items in and/or getting items off the queue.
-    4. Because this class is a Process by extension, its run() method will live in side a process on a processor, which will, together with other methodes of this class must implements following functionality:
-    
-        a. Able to accept fitjobs from one client i.e. the labautomation script, without blocking.
-        b. Do some booking which fitjobs are processed and which one aren't. E.g. use the frequency setted and if no result is added to it, then result for that fit is pending.
-        c. Putting the accepted job as an item onto the processing queues.
-        d. If a worker process has completed a fitjob, the results (bestvalues of the fit) must be taken from the result queue and added to the list of result.
-        e. The client will signal this class when it likes to have the results of all jobs, which is the same as a kind of quit message.
-        f. After receiving the collect for result message, this class waits until all jobs finished, collects all the results, puts them in a list and returns this list to the client. 
-         
-    """
-    
-    def run(self):
-        """
-        pseudo code:
-        wacht op een resultaat in één van de resultQueues
-        haal item uit betreffende Queue
-        Plaats item op juiste plek in resultList
-        Begin bovenaan, totdat "STOP"
-        """
-        pass
-    pass        
 
 
 class SCPIParam(object): 
@@ -501,6 +76,16 @@ class SCPIParam(object):
     de notatie testparam[0][0] hoort meer bij arrays en niet bij list wat Python als een soort van 'tuple' ziet.   
     
     """
+    def __init_subclass__(cls, **kwargs):
+        """Method for auto registration of Scope subclasses according to PEP487.
+        DO NOT ALTER THIS METHOD NOR TRY TO OVERRIDE IT.
+        Working principle: at run time, Python will traverse all objects in the path. If one supplies the path to the subclass in one of the files
+        in the path, Python will find the class, and add it to the scopeList. This list will be traversed during a call to this baseclass getDevice method,
+        which implements a factory kind of pattern in order to be able to return the correct driver object for a physically conntected oscilloscope.
+        """
+        super().__init_subclass__(**kwargs)
+        cls.scopeList.append(cls)
+
     def __init__(self, mySCPIParamsDict=None):
         self.paramsDict:dict = mySCPIParamsDict
         self.paramDictIndex = None
@@ -791,15 +376,15 @@ def sine_function(x, amp=1, freq=1000, phase=0, offset=0):
 def sine_functionw(x, amp, omega, phase, offset):
     return amp * np.sin(omega * x + phase) + offset
 
-def wf2numpyArray(wf: WaveForm):
-    """Utility function to get both set of scaled samples out of a WaveForm.
-    returns a tuple: xArray, yArray
-    Where xArray = scaled time instances of waveform
-    and     yArray = scaled samples from the acquisition."""
-    #TODO: move to BaseWaveForm class.
-    xArray = np.array(wf.scaledXdata)
-    yArray = np.array(wf.scaledYdata)
-    return xArray, yArray
+#def wf2numpyArray(wf: WaveForm):
+##        """Utility function to get both set of scaled samples out of a WaveForm.
+#        returns a tuple: xArray, yArray
+#        Where xArray = scaled time instances of waveform
+#        and     yArray = scaled samples from the acquisition."""
+#        #TODO: move to BaseWaveForm class.
+#        xArray = np.array(wf.scaledXdata)
+#        yArray = np.array(wf.scaledYdata)
+#        return xArray, yArray
 
 def wf2df():
     """
@@ -840,28 +425,29 @@ def meas2DF():
     "written to disk."
     pass
 
-def createDFfromWF(wf: WaveForm, format = "scaledOnly"):
-    if format == "scaledOnly":
-        xArray, yArray = wf2numpyArray(wf)
-        xColHeader = 'time '+ wf.chanstr
-        yColHeader = 'output '+ wf.chanstr
-        df = pd.DataFrame(xArray, yArray, columns=[xColHeader, yColHeader])
-        return df
-    elif format == "all":
-        pass
-        #colNames = wwf2header(wf) #create colHeaders
-        #for col in colNames:
-        #
 
-def addWF2DF(wfToAdd: WaveForm, df: pd.DataFrame):
-    nrOfRows, nrOfCols = df.shape
-    myx, myy = wf2numpyArray(wfToAdd)
-    if len(nrOfRows) != len(myy):
-        return #TODO: add logging or a message
-    xHeader = 'time '+ wfToAdd.chanstr
-    yHeader = 'output '+ wfToAdd.chanstr
-    df.insert(nrOfCols-1, myx, xHeader)
-    df.insert(nrOfCols, myy, yHeader)
+#def createDFfromWF(wf: WaveForm, format = "scaledOnly"):
+#    if format == "scaledOnly":
+#        xArray, yArray = wf2numpyArray(wf)
+#        xColHeader = 'time '+ wf.chanstr
+#        yColHeader = 'output '+ wf.chanstr
+#        df = pd.DataFrame(xArray, yArray, columns=[xColHeader, yColHeader])
+#        return df
+#    elif format == "all":
+#        pass
+#        #colNames = wwf2header(wf) #create colHeaders
+#        #for col in colNames:
+#        #
+
+#def addWF2DF(wfToAdd: WaveForm, df: pd.DataFrame):
+#    nrOfRows, nrOfCols = df.shape
+#    myx, myy = wf2numpyArray(wfToAdd)
+#    if len(nrOfRows) != len(myy):
+#        return #TODO: add logging or a message
+#    xHeader = 'time '+ wfToAdd.chanstr
+#    yHeader = 'output '+ wfToAdd.chanstr
+#    df.insert(nrOfCols-1, myx, xHeader)
+#    df.insert(nrOfCols, myy, yHeader)
     
 
 def writeArray2File(theArray, theFileName):
@@ -885,12 +471,12 @@ def findAllZCinSampArray(inputSamp: np.array):
     return idx
 
 
-def findAllZC(input: WaveForm):
-
-    ysamp = np.array(input.scaledYdata)
-    myZCArray = findAllZCinSampArray(ysamp)
-    
-    return myZCArray
+#def findAllZC(input: WaveForm):
+#
+#    ysamp = np.array(input.scaledYdata)
+#    myZCArray = findAllZCinSampArray(ysamp)
+#    
+#    return myZCArray
 
 
 

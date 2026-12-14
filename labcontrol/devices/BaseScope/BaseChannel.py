@@ -3,6 +3,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from devices.BaseLabDeviceUtils import SCPICommand
+
 ###################################### BASECHANNEL #########################################################
 class Channel(object):
     """BaseChannel: a baseclass for the abstraction of a channel of an oscilloscope.
@@ -38,9 +40,13 @@ class Channel(object):
         self.WF = WaveForm()            # the waveform ojbect of this channel
         self.WFP = WaveFormPreample(visaInstr) # the waveformpreamble object for this channel
         self.mode = "SW" # measurements, pkpk for instance, will be performed in software. Set to "HW" when using scope functions 
-
-    def setCommand(self, newCommands):
-        pass
+        self.scpiCommand = None # this member is a ref to a dict() containing all commands known to a device.
+        
+    def setSCPICommand(self, SCPICommandDict: dict = None, PARAMDict: dict = None):
+           """This method sets the SCPI as well as the PARAM dict member of this Scope if needed. Both members are needed if an inheriting
+           class tries to avoid hardcoded SCPI commands. Using these dict for indirect referencing of a SCPI command and, optionally, its 
+           companying PARAMeters, might help in making code more reuseable by prevent cluttering of hardcode instrument specific SCPI commands.    """
+           self.scpiCommand = SCPICommand(SCPICommandDict, PARAMDict)
         
     def query(self, cmdString):
         return self.visaInstr.query(cmdString)

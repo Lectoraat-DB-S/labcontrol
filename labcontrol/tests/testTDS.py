@@ -131,7 +131,7 @@ class TestTDSCase(unittest.TestCase):
         cls.mockdev.query_binary_values.return_value = tdsUtils.genFakeSineWave()   
         cls.MockListResources.return_value = ["INSTR::xxx::USB"]
         # 2) Maak de instrument-instantie aan
-        cls.scope:BaseScope = BaseScope.getDevice()
+        cls.scope:Scope = Scope.getDevice()
     
     @classmethod
     def tearDownClass(cls):

@@ -9,7 +9,6 @@ from devices.BaseScope.BaseHorizontal import Horizontal
 from devices.BaseScope.BaseTrigger import TriggerUnit
 from devices.BaseScope.BaseAcquisition import Acquisition
 from devices.BaseScope.BaseDisplay import Display
-from devices.BaseScope.BaseCommands import IEEE488Command
 
 
 logger = logging.getLogger(__name__)
@@ -118,7 +117,6 @@ class Scope(object):
         self.utility = None
         self.host = None
         self.scpiCommand: SCPICommand = None # this member is a ref to a dict() containing all commands known to a device.
-        self.ieeeCommand: IEEE488Command = None
         
         self.nrOfHoriDivs = None# maximum number of divs horizontally
         self.nrOfVertDivs = None # maximum number of divs vertically 

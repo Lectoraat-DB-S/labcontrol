@@ -30,6 +30,13 @@ from devices.siglent.sds.Scopes import SiglentScope
 #from devices.siglent.sds.SDS2000.Horizontal import SDSHorizontal
 #from devices.siglent.sds.SDS2000.Trigger import SDSTrigger
 
+# section: OWON scope
+from devices.OWON.vds6104.VDS6104 import OWONScope
+from devices.OWON.vds6104.Vertical import OWONVertical    
+from devices.OWON.vds6104.Channel import OWONChannel
+
+
+
 # For auto registration of BaseSupplies subclasses
 #from devices.Korad.KoradSupply import Korad3305P, KoradChannel 
 from devices.siglent.spd.PowerSupply import SiglentPowerSupply, SPDChannel
@@ -40,6 +47,9 @@ from devices.siglent.sdm.DigitalMultiMeter import SiglentDMM
 from devices.siglent.sdg.Generator import SiglentGenerator
 from devices.siglent.sdg.Channels import SDGChannel
 from devices.OWON.awgDGE1060 import OWONGenerator, OWONGenChannel
+
+
+
 
 # For auto registration of BaseDMM subclasses
 #from devices.siglent.sdm import DigitalMultiMeter
